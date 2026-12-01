@@ -57,6 +57,8 @@ const patterns = [
   /too many tokens/i,
   /token limit exceeded/i,
   /request_too_large/i,
+  /leaves no room to answer in the context/i,
+  /exceed context size/i,
 ]
 
 const payloadPatterns = [/request entity too large/i, /payload too large/i, /request too large/i]

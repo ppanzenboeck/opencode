@@ -18,6 +18,7 @@ export type LocalModel = {
   readonly tools?: boolean
   readonly vision?: boolean
   readonly context?: number | null
+  readonly output?: number | null
   /** Decision models answer typed questions through the host's System One endpoint (`/v1/systemone`). */
   readonly type?: "chat" | "decision"
 }
@@ -33,6 +34,7 @@ export function createLocalProviderPlugin<Discovered>(input: {
   readonly providerID: string
   readonly name: string
   readonly origin: string
+  readonly apiKey?: string
   readonly stripPathSuffix?: RegExp
   readonly discover: (client: LocalDiscoveryClient) => Effect.Effect<readonly Discovered[], unknown>
   readonly model: (item: NoInfer<Discovered>) => LocalModel
@@ -72,7 +74,7 @@ export function createLocalProviderPlugin<Discovered>(input: {
             provider.settings = {
               baseURL: source.current.baseURL,
               provider: input.providerID,
-              apiKey: source.current.apiKey ?? "",
+              apiKey: source.current.apiKey ?? input.apiKey ?? "",
             }
             if (!loaded.connected) provider.integrationID = undefined
           })
@@ -88,6 +90,7 @@ export function createLocalProviderPlugin<Discovered>(input: {
                 output: ["text"],
               }
               if (typeof spec.context === "number" && spec.context > 0) model.limit.context = spec.context
+              if (typeof spec.output === "number" && spec.output > 0) model.limit.output = spec.output
               if (spec.type !== "decision") return
               model.type = "decision"
               model.package = "@opencode/ai/providers/openai-compatible/decisions"
@@ -106,7 +109,7 @@ export function createLocalProviderPlugin<Discovered>(input: {
               // A key saved with /connect or set in the integration's env var wins over config, as it does for requests.
               const active = yield* activeCredential(ctx, input.providerID)
               const connected = active.connection !== undefined
-              const apiKey = active.credential?.type === "key" ? active.credential.key : current.apiKey
+              const apiKey = active.credential?.type === "key" ? active.credential.key : (current.apiKey ?? input.apiKey)
               const cached = discovery.get(current.root)
               if (cached && cached.apiKey === apiKey && Date.now() - cached.checked < Duration.toMillis(interval))
                 return { source: current, connected, models: cached.models }

@@ -20,7 +20,7 @@ import { GoogleVertexPlugin } from "./provider/google-vertex.js"
 import { LMStudioPlugin } from "./provider/lmstudio.js"
 import { ModalPlugin } from "./provider/modal.js"
 import { NeonPlugin } from "./provider/neon.js"
-import { OllamaPlugin } from "./provider/ollama.js"
+import { Ollama5070Plugin, OllamaPlugin } from "./provider/ollama.js"
 import { OpenAIPlugin } from "./provider/openai.js"
 import { OpenAIContextCapsPlugin } from "./provider/openai-context-caps.js"
 import { OpenRouterPlugin } from "./provider/openrouter.js"
@@ -29,6 +29,7 @@ import { OpencodePlugin } from "./provider/opencode.js"
 import { PoePlugin } from "./provider/poe.js"
 import { PromptCacheKeyPlugin } from "./provider/prompt-cache-key.js"
 import { SapAICorePlugin } from "./provider/sap-ai-core.js"
+import { Strata5070Plugin, StrataPlugin } from "./provider/strata.js"
 import { VLLMPlugin } from "./provider/vllm.js"
 import { XAIPlugin } from "./provider/xai.js"
 import type { PluginInternal } from "./internal.js"
@@ -53,6 +54,7 @@ export const ProviderPlugins: PluginInternal.InternalPlugin[] = [
   NeonPlugin,
   NvidiaPlugin,
   OllamaPlugin,
+  Ollama5070Plugin,
   OpencodePlugin,
   SnowflakeCortexPlugin,
   OpenAIPlugin,
@@ -61,6 +63,8 @@ export const ProviderPlugins: PluginInternal.InternalPlugin[] = [
   PoePlugin,
   PromptCacheKeyPlugin,
   SapAICorePlugin,
+  StrataPlugin,
+  Strata5070Plugin,
   VLLMPlugin,
   XAIPlugin,
   ZenmuxPlugin,

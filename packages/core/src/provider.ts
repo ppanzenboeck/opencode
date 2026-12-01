@@ -230,7 +230,7 @@ const providerOnlyKeys = settingsKeys.filter((key) => !(key in Model.Settings.sc
 
 /** The provider options: every settings key OpenCode doesn't read itself. */
 export function nativeSettings(settings: Settings) {
-  return Struct.omit(settings, settingsKeys)
+  return Struct.omit(settings, [...settingsKeys, "fallbacks"])
 }
 
 /** Settings a model inherits from its provider. */

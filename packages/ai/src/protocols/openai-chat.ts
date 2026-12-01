@@ -751,6 +751,12 @@ const lowerMessages = Effect.fnUntraced(function* (
     messages.push(...(yield* lowerMessage(message, reasoningField, requireReasoning, lowering)))
   }
   flushAttachments()
+  const isOllama =
+    request.model.provider === "ollama" ||
+    request.model.provider.startsWith("ollama-") ||
+    Boolean(request.model.route.endpoint.baseURL?.includes(":11434"))
+  if (isOllama && messages.length > 0 && !messages.some((message) => message.role === "user"))
+    messages.push({ role: "user", content: "Continue." })
   return messages
 })
 

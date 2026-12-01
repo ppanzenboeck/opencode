@@ -10,6 +10,7 @@ import { Agent } from "../../agent.js"
 import { ModelResolver } from "../../model-resolver.js"
 import { PluginHooks } from "../../plugin/hooks.js"
 import { SessionSchema } from "../schema.js"
+import { ModelFallback } from "./model-fallback.js"
 
 export class ModelNotSelectedError extends Schema.TaggedError<ModelNotSelectedError>()(
   "SessionRunnerModel.ModelNotSelectedError",
@@ -89,21 +90,56 @@ const layer = Layer.effect(
       session: SessionSchema.Info,
       available: () => Effect.Effect<ReadonlyArray<Model.Info>>,
     ) {
-      const find = (ref: Model.Ref) =>
-        available().pipe(
-          Effect.map((models) => models.find((model) => model.providerID === ref.providerID && model.id === ref.id)),
-        )
+      const find = (models: ReadonlyArray<Model.Info>, ref: Model.Ref) =>
+        models.find((model) => model.providerID === ref.providerID && model.id === ref.id)
+      const findFallback = (models: ReadonlyArray<Model.Info>, ref: Model.Ref) =>
+        ModelFallback.candidates(ref, undefined, models)
+          .map((candidate) => find(models, candidate))
+          .find((model) => model !== undefined)
       if (session.model) {
-        const info = yield* find(session.model)
-        if (info) return { info, variant: session.model.variant }
+        const models = yield* available()
+        const info = find(models, session.model) ?? findFallback(models, session.model)
+        if (info) return { info, variant: info.id === session.model.id ? session.model.variant : undefined }
         return yield* new ModelUnavailableError({ providerID: session.model.providerID, modelID: session.model.id })
       }
       const agent = (yield* agents.select(session.agent)).info?.model
-      const preferred = agent && (yield* find(agent))
-      if (preferred) return { info: preferred, variant: agent.variant }
+      if (agent) {
+        const models = yield* available()
+        const preferred = find(models, agent) ?? findFallback(models, agent)
+        if (preferred) return { info: preferred, variant: preferred.id === agent.id ? agent.variant : undefined }
+      }
       const info = yield* resolver.fallback()
       if (info) return { info, variant: undefined }
       return yield* new ModelNotSelectedError({ sessionID: session.id })
+    })
+    const resolveReachable = Effect.fn("SessionRunnerModel.resolveReachable")(function* (
+      primary: Resolved,
+      settings: Readonly<Record<string, unknown>> | undefined,
+      available: () => Effect.Effect<ReadonlyArray<Model.Info>>,
+    ) {
+      const models = yield* available()
+      const fallbacks = ModelFallback.candidates(primary.ref, settings, models)
+      if (fallbacks.length === 0) return primary
+      const primaryUp = yield* Effect.promise(() =>
+        ModelFallback.probeEndpoint(primary.model.route.endpoint.baseURL, primary.ref.providerID),
+      )
+      if (primaryUp) return primary
+      for (const candidate of fallbacks) {
+        const info = models.find((item) => item.providerID === candidate.providerID && item.id === candidate.id)
+        if (!info) continue
+        const resolved = yield* resolver.resolveModel(info, candidate.variant).pipe(Effect.orElseSucceed(() => undefined))
+        if (!resolved) continue
+        const up = yield* Effect.promise(() =>
+          ModelFallback.probeEndpoint(resolved.model.route.endpoint.baseURL, resolved.ref.providerID),
+        )
+        if (!up) continue
+        yield* Effect.logWarning("primary model unreachable; falling back", {
+          from: ModelFallback.refKey(primary.ref),
+          to: ModelFallback.refKey(resolved.ref),
+        })
+        return resolved
+      }
+      return primary
     })
     return Service.of({
       select,
@@ -120,11 +156,13 @@ const layer = Layer.effect(
           kind: request.kind,
           model: ref,
         })).model
-        if (model.providerID === ref.providerID && model.id === ref.id && model.variant === ref.variant)
-          return yield* resolver.resolveModel(selected.info, selected.variant)
+        if (model.providerID === ref.providerID && model.id === ref.id && model.variant === ref.variant) {
+          const resolved = yield* resolver.resolveModel(selected.info, selected.variant)
+          return yield* resolveReachable(resolved, selected.info.settings, available)
+        }
         // Same provider only: the model may be hidden from the picker, and its credentials and hooks stay the selection's.
         const resolved = model.providerID === ref.providerID ? yield* resolver.resolve(model) : undefined
-        if (resolved) return resolved
+        if (resolved) return yield* resolveReachable(resolved, selected.info.settings, available)
         return yield* new ModelUnavailableError({ providerID: model.providerID, modelID: model.id })
       }),
     })

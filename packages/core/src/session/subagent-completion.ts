@@ -24,9 +24,16 @@ export interface SyntheticSession<E = never> {
 
 export function text(message: SessionMessage.Info | undefined) {
   if (message?.type !== "assistant") return NO_TEXT
+  const explicit = message.content
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .filter((text) => text.length > 0)
+    .join("\n\n")
+  if (explicit) return explicit
+  // Local reasoning models may hit max steps with only reasoning tokens; preserve them rather than discarding output.
   return (
     message.content
-      .filter((part) => part.type === "text")
+      .filter((part) => part.type === "reasoning")
       .map((part) => part.text)
       .filter((text) => text.length > 0)
       .join("\n\n") || NO_TEXT

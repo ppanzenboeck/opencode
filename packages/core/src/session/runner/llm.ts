@@ -2,13 +2,14 @@ export * as SessionRunnerLLM from "./llm.js"
 
 import { Message } from "@opencode/ai/effect"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
-import { Cause, Effect, Exit, FiberMap, Layer } from "effect"
+import { Cause, Effect, Exit, FiberMap, Layer, Option } from "effect"
 import { Database } from "../../database/database.js"
 import { Bus } from "../../bus.js"
 import { CodeModeAgents } from "../../codemode/agents.js"
 import { Environment } from "../../environment/index.js"
 import { Flag } from "../../flag.js"
 import { LocationLifecycle } from "../../location-lifecycle.js"
+import { Model } from "../../model.js"
 import { Environments } from "../../environment/environments.js"
 import { SessionCwd } from "../cwd.js"
 import { InstructionState } from "../instruction-state.js"
@@ -34,6 +35,7 @@ import { llmClient } from "../../effect/app-node-platform.js"
 import { StepFailedError } from "../error.js"
 import { SessionRunnerRetry } from "./retry.js"
 import { SessionStep } from "./step.js"
+import { ModelFallback } from "./model-fallback.js"
 import { PersistentPty } from "../../persistent-pty/index.js"
 import { ToolOutput } from "../../tool-output.js"
 import { Plugin } from "../../plugin.js"
@@ -51,6 +53,7 @@ const layer = Layer.effect(
     const bus = yield* Bus.Service
     const flags = yield* Flag.Service
     const lifecycle = yield* LocationLifecycle.Service
+    const catalog = yield* Effect.serviceOption(Model.Service)
     const store = yield* SessionStore.Service
     const context = yield* SessionContext.Service
     const modelTransport = yield* SessionModelTransport.Service
@@ -245,13 +248,39 @@ const layer = Layer.effect(
       let assistantMessageID = SessionMessage.ID.create()
       const retry = yield* SessionRunnerRetry.make(bus, sessionID)
       let initial: SessionContext.Loaded | undefined = first
+      let overrideModel: Model.Ref | undefined
+      const triedModels = new Set<string>()
       let recoverOverflow = true
       let recoverContinuation = true
       let retryAttempt: number | undefined
       while (true) {
         // Reuse boundary preparation once; retries refresh context without delivering more input.
-        const loaded = initial ?? (yield* prepareContext(sessionID).pipe(Effect.flatMap(context.load)))
+        const loaded =
+          initial ??
+          (yield* prepareContext(sessionID).pipe(
+            Effect.flatMap((selected) =>
+              context.load(
+                overrideModel === undefined
+                  ? selected
+                  : { ...selected, session: { ...selected.session, model: overrideModel } },
+              ),
+            ),
+          ))
         initial = undefined
+        triedModels.add(ModelFallback.refKey(loaded.model.ref))
+        const availableModels = Option.isSome(catalog)
+          ? yield* catalog.value.available().pipe(Effect.orElseSucceed(() => [] as readonly Model.Info[]))
+          : ([] as readonly Model.Info[])
+        const activeInfo = availableModels.find(
+          (item) => item.providerID === loaded.model.ref.providerID && item.id === loaded.model.ref.id,
+        )
+        const nextFallback = ModelFallback.candidates(loaded.model.ref, activeInfo?.settings, availableModels).find(
+          (candidate) =>
+            !triedModels.has(ModelFallback.refKey(candidate)) &&
+            availableModels.some(
+              (item) => item.providerID === candidate.providerID && item.id === candidate.id,
+            ),
+        )
         const estimate = SessionCompaction.estimatePrompt(loaded)
         const compacted = yield* compaction.compact({ reason: "auto", context: loaded, estimate })
         if (compacted.status === "failed") return yield* new StepFailedError({ error: compacted.error })
@@ -333,6 +362,7 @@ const layer = Layer.effect(
                     .pipe(Effect.map((result) => result.status === "completed"))
                 : Effect.succeed(false),
             ),
+            canFallback: (cause) => nextFallback !== undefined && ModelFallback.isFallbackEligibleError(cause),
           })
           .pipe(Effect.provideService(Environment.CurrentWorkingDirectory, activeCwd))
         retryAttempt = undefined
@@ -344,6 +374,20 @@ const layer = Layer.effect(
                 store.context(sessionID).pipe(Effect.map((messages) => ({ ...loaded, messages }))),
               )
             return outcome.needsContinuation
+          }),
+          Fallback: Effect.fnUntraced(function* (outcome) {
+            ModelFallback.markUnreachable(loaded.model.model.route.endpoint.baseURL)
+            if (nextFallback === undefined) return yield* outcome.error
+            yield* Effect.logWarning("primary model request failed; falling back to secondary model", {
+              from: ModelFallback.refKey(loaded.model.ref),
+              to: ModelFallback.refKey(nextFallback),
+              reason: outcome.error.message,
+            })
+            overrideModel = nextFallback
+            retryAttempt = undefined
+            recoverOverflow = true
+            recoverContinuation = true
+            assistantMessageID = SessionMessage.ID.create()
           }),
           Retry: Effect.fnUntraced(function* (outcome) {
             retryAttempt = outcome.decision.attempt

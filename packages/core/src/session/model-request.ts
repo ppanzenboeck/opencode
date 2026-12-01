@@ -318,9 +318,27 @@ export const layer = Layer.effect(
       const generation = Object.fromEntries(entries.filter(([k]) => GENERATION_KEYS.has(k))) as GenerationOptionsFields
       const providerOptions = Object.fromEntries(entries.filter(([k]) => !GENERATION_KEYS.has(k)))
       const affinity = SessionAffinity.get(session)
+      const endpointURL = model.model.route.endpoint.baseURL
+      const isOllama =
+        (typeof endpointURL === "string" && (endpointURL.includes(":11434") || endpointURL.includes("ollama"))) ||
+        model.ref.providerID === "ollama" ||
+        model.ref.providerID.startsWith("ollama-")
+      const configuredBody = model.model.options?.http?.body
+      const configuredOptions =
+        configuredBody && typeof configuredBody === "object" && !Array.isArray(configuredBody)
+          ? configuredBody.options
+          : undefined
+      const hasNumCtx =
+        configuredOptions &&
+        typeof configuredOptions === "object" &&
+        !Array.isArray(configuredOptions) &&
+        "num_ctx" in configuredOptions
+      const ollamaBody =
+        isOllama && model.limit.context > 0 && !hasNumCtx ? { options: { num_ctx: model.limit.context } } : undefined
       const base = ai.request({
         model: model.model,
         http: {
+          ...(ollamaBody ? { body: ollamaBody } : {}),
           headers: {
             "x-opencode-session-id": session.id,
             ...(session.parentID ? { "x-opencode-parent-session-id": session.parentID } : {}),

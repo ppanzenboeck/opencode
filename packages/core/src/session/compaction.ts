@@ -541,6 +541,10 @@ export const layer = Layer.effect(
           )
           const retry = yield* stream(context, nudged, prepared.options, background)
           if (filled(retry.text)) return retry
+          if (trigger.reason === "overflow") {
+            const fallback = retry.text.trim() || reply.text.trim()
+            if (fallback) return { text: fallback }
+          }
           return yield* Effect.fail<Failure>({
             error: {
               type: "compaction.failed",
