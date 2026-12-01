@@ -8,7 +8,22 @@ const REACHABLE_TTL_MS = 15_000
 const PROBE_TIMEOUT_MS = 400
 
 const DEFAULT_PROVIDER_FALLBACKS: Record<string, readonly string[]> = {
-  strata: ["ollama/qwen3.8:27b", "ollama/gemma4:26b"],
+  strata: [
+    "strata-5070/qwen3.8-flash-next",
+    "ollama/qwen3.8:27b",
+    "ollama/gemma4:31b",
+    "ollama/gemma4:26b",
+    "ollama-5070/qwen3.5:9b",
+    "ollama-5070/gemma4:12b",
+  ],
+  ollama: [
+    "strata/qwen3.8-flash-next",
+    "strata-5070/qwen3.8-flash-next",
+    "ollama/gemma4:31b",
+    "ollama/gemma4:26b",
+    "ollama-5070/qwen3.5:9b",
+    "ollama-5070/gemma4:12b",
+  ],
   "strata-5070": [
     "ollama-5070/qwen3.5:9b",
     "ollama-5070/gemma4:12b",

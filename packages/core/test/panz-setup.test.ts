@@ -33,7 +33,12 @@ describe("panz Strata & Ollama adaptations", () => {
       Model.Ref.make({ providerID: Provider.ID.make("strata"), id: Model.ID.make("qwen3.8-flash-next") }),
       undefined,
     )
-    expect(strata4090.map((ref) => ModelFallback.refKey(ref))).toContain("ollama/qwen3.8:27b")
+    const keys4090 = strata4090.map((ref) => ModelFallback.refKey(ref))
+    expect(keys4090).toContain("strata-5070/qwen3.8-flash-next")
+    expect(keys4090).toContain("ollama/qwen3.8:27b")
+    expect(keys4090).toContain("ollama-5070/qwen3.5:9b")
+    expect(keys4090.indexOf("strata-5070/qwen3.8-flash-next")).toBeLessThan(keys4090.indexOf("ollama-5070/qwen3.5:9b"))
+    expect(keys4090.indexOf("ollama/qwen3.8:27b")).toBeLessThan(keys4090.indexOf("ollama-5070/qwen3.5:9b"))
 
     const strata5070 = ModelFallback.candidates(
       Model.Ref.make({ providerID: Provider.ID.make("strata-5070"), id: Model.ID.make("qwen3.8-flash-next") }),
